@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Derby Day — Sunday League Soccer</title>
+<style>
+  :root {
+    --red: #e63946;
+    --blue: #2277dd;
+    --gold: #ffd166;
+    --text: #101828;
+    --muted: #5b6b80;
+    --panel: rgba(255, 255, 255, 0.94);
+    --edge: rgba(16, 24, 40, 0.14);
+  }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1526; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--text); }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .hidden { display: none !important; }
+
+  #hud { position: fixed; inset: 0; pointer-events: none; }
+  .panel {
+    position: absolute; background: var(--panel); border: 1px solid var(--edge);
+    border-radius: 12px; padding: 8px 16px; box-shadow: 0 4px 18px rgba(0,0,0,0.25);
+  }
+  .scoreboard {
+    top: 12px; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 14px; padding: 8px 20px;
+  }
+  .scoreboard .team { font-weight: 800; font-size: 15px; letter-spacing: 0.06em; }
+  .scoreboard .team.home { color: var(--red); }
+  .scoreboard .team.away { color: var(--blue); }
+  .scoreboard .score { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 30px; font-weight: 800; line-height: 1; }
+  .scoreboard .clockbox { text-align: center; min-width: 74px; }
+  .scoreboard .clock { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 24px; font-weight: 800; line-height: 1.05; }
+  .scoreboard .clock.low { color: var(--red); }
+  .scoreboard .clocklabel { font-size: 9px; letter-spacing: 0.22em; color: var(--muted); }
+  .scoreboard .shots { font-size: 11px; color: var(--muted); font-family: ui-monospace, Menlo, Consolas, monospace; }
+
+  .logpanel { top: 12px; right: 14px; width: 288px; max-height: 44vh; overflow: hidden; }
+  .logpanel h2 { margin: 0 0 4px; font-size: 11px; letter-spacing: 0.18em; color: var(--muted); font-weight: 700; }
+  #log { margin: 0; padding: 0; list-style: none; font-size: 12.5px; line-height: 1.45; }
+  #log li { padding: 4px 0; border-top: 1px solid rgba(16,24,40,0.08); }
+  #log li:first-child { border-top: 0; }
+  #log li.log-goal { color: var(--red); font-weight: 700; }
+
+  .matchinfo { top: 12px; left: 14px; }
+  .matchinfo .league { font-size: 11px; letter-spacing: 0.2em; color: var(--muted); font-weight: 700; }
+  .matchinfo .fixture { font-size: 15px; font-weight: 800; margin-top: 2px; }
+  .matchinfo .fixture .h { color: var(--red); }
+  .matchinfo .fixture .a { color: var(--blue); }
+  .matchinfo .you { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .matchinfo .you b { color: var(--text); }
+
+  #banner {
+    position: absolute; top: 96px; left: 50%; transform: translateX(-50%) translateY(-8px);
+    text-align: center; opacity: 0; transition: opacity 0.25s ease, transform 0.25s ease;
+    background: var(--panel); border: 1px solid var(--edge); border-radius: 12px; padding: 12px 30px;
+    box-shadow: 0 8px 28px rgba(0,0,0,0.3);
+  }
+  #banner.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  #banner-title { font-size: 30px; font-weight: 800; letter-spacing: 0.04em; color: var(--red); }
+  #banner-sub { font-size: 13px; color: var(--text); margin-top: 3px; }
+
+  #hint {
+    position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
+    font-size: 12px; color: var(--muted); background: var(--panel); border: 1px solid var(--edge);
+    border-radius: 8px; padding: 6px 12px; white-space: nowrap;
+  }
+  #hint b { color: var(--text); font-weight: 600; }
+
+  .overlay {
+    position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; background: rgba(10, 18, 34, 0.42); pointer-events: none; padding: 20px; color: #f2f5f9;
+  }
+  .overlay .kicker { font-size: 12px; letter-spacing: 0.32em; color: var(--gold); margin-bottom: 10px; font-weight: 700; }
+  .overlay h1 { margin: 0; font-size: 68px; line-height: 0.95; font-weight: 800; letter-spacing: 0.02em; }
+  .overlay h1 .thin { display: block; font-weight: 300; font-size: 28px; letter-spacing: 0.42em; color: #c4cede; margin-top: 10px; }
+  .overlay h1 .vs { color: var(--gold); }
+  .overlay p { max-width: 580px; font-size: 15px; line-height: 1.6; margin: 18px 0 0; }
+  .overlay .go { margin-top: 22px; font-size: 14px; letter-spacing: 0.14em; color: var(--gold); font-weight: 700; }
+  .overlay .score-big { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 56px; font-weight: 800; color: var(--gold); margin-top: 8px; }
+  .overlay .best { margin-top: 6px; font-size: 13px; color: #c4cede; }
+  .overlay .keys { margin-top: 26px; font-size: 12.5px; color: #c4cede; line-height: 1.9; }
+  .overlay .keys b { color: #ffffff; }
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="Derby Day: a 5-a-side Sunday league soccer match, Crimson against Azure"></canvas>
+<p id="status" role="status" aria-live="polite"></p>
+
+<div id="hud" class="hidden">
+  <div class="panel matchinfo">
+    <div class="league">SUNDAY LEAGUE · DERBY DAY</div>
+    <div class="fixture"><span class="h">CRIMSON</span> v <span class="a">AZURE</span></div>
+    <div class="you">You play <b>Crimson</b> — the yellow marker is you</div>
+  </div>
+  <div class="panel scoreboard">
+    <span class="team home">CRI</span>
+    <span class="score"><span id="score-home">0</span>–<span id="score-away">0</span></span>
+    <span class="team away">AZU</span>
+    <div class="clockbox"><div class="clock" id="clock">02:00</div><div class="clocklabel">MATCH CLOCK</div></div>
+    <span class="shots">SHOTS <span id="shots-home">0</span>–<span id="shots-away">0</span></span>
+  </div>
+  <div class="panel logpanel"><h2>MATCH EVENTS</h2><ul id="log"></ul></div>
+  <div id="banner"><div id="banner-title"></div><div id="banner-sub"></div></div>
+  <div id="hint"></div>
+</div>
+
+<div class="overlay" id="overlay-title">
+  <div class="kicker">SUNDAY LEAGUE · DERBY DAY</div>
+  <h1>DERBY<br>DAY<span class="thin">CRIMSON <span class="vs">v</span> AZURE</span></h1>
+  <p>Five-a-side under the lights. You are <b>Crimson</b> — chase the ball, pass
+  it round, and bury it before the two-minute clock runs out. Your mates and
+  the Azure defence both play to win, and the keeper hates conceding.</p>
+  <div class="go">PRESS SPACE OR CLICK TO KICK OFF</div>
+  <div class="keys"><b>← ↑ ↓ → / WASD</b> move &nbsp;·&nbsp; <b>Space</b> shoot &nbsp;·&nbsp; <b>X</b> pass &nbsp;·&nbsp; <b>Q</b> switch player &nbsp;·&nbsp; <b>Click</b> shoot at pointer &nbsp;·&nbsp; <b>P</b> pause &nbsp;·&nbsp; <b>M</b> mute</div>
+</div>
+
+<div class="overlay hidden" id="overlay-paused">
+  <div class="kicker">PAUSED</div>
+  <h1>HALF-TIME<br>BREATHER</h1>
+  <p>The derby waits while you catch your breath.</p>
+  <div class="go">PRESS P OR SPACE TO RESUME</div>
+</div>
+
+<div class="overlay hidden" id="overlay-fulltime">
+  <div class="kicker">FULL TIME</div>
+  <h1 id="ft-result">CRIMSON WIN THE DERBY</h1>
+  <div class="score-big" id="ft-score">0 – 0</div>
+  <p id="ft-detail"></p>
+  <div class="go">PRESS SPACE OR CLICK TO PLAY AGAIN</div>
+</div>
+
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
