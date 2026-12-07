@@ -1,85 +1,41 @@
-# Derby Day — Sunday League Soccer
+# derby-day
 
 [![make.fun · best-soccer-game-20261207-1600](https://make.fun/badge/best-soccer-game-20261207-1600.svg)](https://make.fun/bounty/best-soccer-game-20261207-1600?utm_source=github&utm_medium=readme&utm_campaign=best-soccer-game-20261207-1600)
 [![rank](https://make.fun/badge/best-soccer-game-20261207-1600/Alsaputra/derby-day/rank.svg)](https://make.fun/bounty/best-soccer-game-20261207-1600/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-soccer-game-20261207-1600)
 [![reward](https://make.fun/badge/best-soccer-game-20261207-1600/Alsaputra/derby-day/reward.svg)](https://make.fun/bounty/best-soccer-game-20261207-1600?utm_source=github&utm_medium=readme&utm_campaign=best-soccer-game-20261207-1600)
 
-Entry for the [Make the best soccer game bounty](https://make.fun/bounty/best-soccer-game-20261207-1600) on make.fun.
+**Derby Day** is an original 5-a-side arcade soccer game: Crimson against Azure, two minutes on the clock, most goals wins the derby. You control the Crimson player nearest the ball; the match is top-down on a single screen, so the whole pitch is always visible. After every goal the teams kick off again at the centre spot, and when the clock hits zero the full-time screen shows the result.
 
-A complete, original 5-a-side soccer game for the make.fun
-"Make the best soccer game" bounty. It plays offline in a desktop
-browser from its own static files: no network request, no library, no build step.
+The Azure side is driven by AI: its keeper tracks the ball and dives for shots, its outfielders press your carrier, pass into better lanes and shoot when in range. Your Crimson teammates make forward runs into space. Shots rise, the crowd erupts on a goal, and every sound is synthesized live with WebAudio — there are no audio files and no network requests.
 
-## The game
-
-Sunday league under the lights: **Crimson** against **Azure**, two minutes on
-the clock, winner takes the derby. You play Crimson — the yellow marker is
-you, and control switches to the Crimson player nearest the ball. Chase it
-down, pass it round, and bury it before full time. Both teams play to win:
-mates make runs, defenders press and tackle, and the keeper hates conceding.
-
-- **Match**: 5-a-side, two-minute clock, kickoffs after every goal, full-time
-  screen with the result.
-- **Ball**: real physics — dribble, pass, shoot, bounce off the boards, and a
-  goal only counts through the mouth of the net.
-- **AI**: teammates support and make runs, opponents press, pass and shoot,
-  goalkeepers track the ball and rush out.
-- **Feel**: striped pitch, packed stands, goal confetti, a goal banner, a
-  running match-events log, and a live scoreboard with shots.
-- **Sound**: synthesized live with WebAudio (kick thump, whistle, goal cheer).
-  `M` mutes. No audio files.
-
-## Controls
+## How to play
 
 | Key | Action |
-| --- | ------ |
-| ← ↑ ↓ → / WASD | Move your player |
-| Space | Shoot at goal |
-| X | Pass to a mate |
-| Q | Switch to the nearest mate to the ball |
-| Click | Shoot toward the pointer |
-| P | Pause |
-| M | Mute |
-| Space / click | Kick off, resume, play again |
+| --- | --- |
+| Arrows / WASD | Move the controlled player |
+| Space | Shoot at the opponent goal |
+| X | Pass to a teammate |
+| Q | Switch to another Crimson player |
+| Mouse click | Shoot toward the pointer |
+| P | Pause / resume |
+| M | Mute / unmute |
+| Enter | Kick off / play again |
 
-## Play it
-
-```sh
-node serve.ts        # serves game/ on http://localhost:8080
-```
-
-or open `game/index.html` through any static server. `?seed=N` fixes the
-match; `?shot=kickoff|play|goal|end&seed=N` stages a screenshot scene.
-
-## Layout
-
-- `main.ts` — the hand-in program: copies `game/` and `screenshots/` to
-  `/output` and writes `/output/dossier.json` with the kit's
-  `vendor/makefun-game.ts`.
-- `vendor/makefun-game.ts` — the kit's library, unchanged.
-- `game/index.html` — the page and the DOM interface.
-- `game/src/config.js` — tuning, palette, teams and formations.
-- `game/src/random.js` — seeded random (the match is repeatable).
-- `game/src/world.js` — the simulation: players, ball physics, team AI, goals, clock.
-- `game/src/render.js` — everything painted on canvas.
-- `game/src/hud.js` — the DOM interface: scoreboard, clock, log, banner, overlays.
-- `game/src/input.js` — keyboard and pointer.
-- `game/src/audio.js` — synthesized WebAudio sound.
-- `game/src/shots.js` — the screenshot scenes and their autopilot.
-- `game/src/main.js` — boot and the game loop.
-- `tools/` — the playtest, screenshot runner and autopilot checks (Node + Playwright).
-- `screenshots/` — 4 real renders of the game's own code.
-- `shots.json` — the four screenshot scenes.
-
-## Hand in
+## Run it
 
 ```sh
-mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+node main.ts --serve 8080
 ```
 
-## License
+Then open http://localhost:8080 in a desktop browser. Or serve `game/` with any static file server and open `game/index.html`.
 
-MIT — see `LICENSE`.
+## Build the hand-in
+
+```sh
+MAKEFUN_OUTPUT_DIR=out node main.ts
+```
+
+That copies `game/` and `screenshots/` to `out/` and writes `out/dossier.json`.
 
 ---
 
