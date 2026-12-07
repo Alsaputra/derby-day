@@ -1,64 +1,99 @@
-// Derby Day — keyboard and pointer. Arrows or WASD move the controlled
-// player, Space shoots at goal, X passes to a mate, Q switches to the
-// nearest mate to the ball, and a click shoots toward the pointer.
+// Derby Day — keyboard and mouse input.
+// Tracks held keys, turns presses into one-frame edge pulses, and maps a
+// mouse click to a point on the canvas.
+
 export class Input {
-  constructor() {
+  constructor(canvas) {
+    this.canvas = canvas;
     this.keys = new Set();
-    this.shootQueued = false;
-    this.passQueued = false;
-    this.switchQueued = false;
-    this.clickShoot = null;
-    this.onStart = null;
-    this.onPause = null;
-    this.onMute = null;
-    this.onAnyKey = null;
-
-    window.addEventListener('keydown', (e) => {
-      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
-      if (e.repeat) return;
-      this.keys.add(e.code);
-      if (e.code === 'Space') this.shootQueued = true;
-      if (e.code === 'KeyX') this.passQueued = true;
-      if (e.code === 'KeyQ') this.switchQueued = true;
-      if (e.code === 'KeyP' && this.onPause) this.onPause();
-      if (e.code === 'KeyM' && this.onMute) this.onMute();
-      if ((e.code === 'Space' || e.code === 'Enter') && this.onStart) this.onStart();
-      if (this.onAnyKey) this.onAnyKey(e.code);
-    });
-    window.addEventListener('keyup', (e) => {
-      this.keys.delete(e.code);
-    });
-    window.addEventListener('blur', () => this.keys.clear());
-    window.addEventListener('pointerdown', (e) => {
-      if (this.onStart) this.onStart();
-      this.clickShoot = { x: e.clientX, y: e.clientY };
-    });
+    this.move = { x: 0, y: 0 };
+    this.shoot = false;
+    this.shootAt = null;
+    this.pass = false;
+    this.switchPlayer = false;
+    this.pausePressed = false;
+    this.mutePressed = false;
+    this.startPressed = false;
+    this._onKeyDown = (e) => this.onKeyDown(e);
+    this._onKeyUp = (e) => this.onKeyUp(e);
+    this._onMouseDown = (e) => this.onMouseDown(e);
+    window.addEventListener('keydown', this._onKeyDown);
+    window.addEventListener('keyup', this._onKeyUp);
+    canvas.addEventListener('mousedown', this._onMouseDown);
   }
 
-  get moveX() {
-    const left = this.keys.has('ArrowLeft') || this.keys.has('KeyA');
-    const right = this.keys.has('ArrowRight') || this.keys.has('KeyD');
-    return (right ? 1 : 0) - (left ? 1 : 0);
+  destroy() {
+    window.removeEventListener('keydown', this._onKeyDown);
+    window.removeEventListener('keyup', this._onKeyUp);
+    this.canvas.removeEventListener('mousedown', this._onMouseDown);
   }
 
-  get moveY() {
-    const up = this.keys.has('ArrowUp') || this.keys.has('KeyW');
-    const down = this.keys.has('ArrowDown') || this.keys.has('KeyS');
-    return (down ? 1 : 0) - (up ? 1 : 0);
+  onKeyDown(e) {
+    const gameKeys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '];
+    if (gameKeys.includes(e.key)) e.preventDefault();
+    if (e.repeat) return;
+    this.keys.add(e.key.length === 1 ? e.key.toLowerCase() : e.key);
+    if (e.key === ' ') this.shoot = true;
+    if (e.key === 'x' || e.key === 'X') this.pass = true;
+    if (e.key === 'q' || e.key === 'Q') this.switchPlayer = true;
+    if (e.key === 'p' || e.key === 'P') this.pausePressed = true;
+    if (e.key === 'm' || e.key === 'M') this.mutePressed = true;
+    if (e.key === 'Enter') this.startPressed = true;
   }
 
-  /** The one-frame action flags, consumed by the game loop. */
-  takeActions() {
-    const actions = {
-      shoot: this.shootQueued,
-      pass: this.passQueued,
-      switch: this.switchQueued,
-      clickShoot: this.clickShoot,
+  onKeyUp(e) {
+    this.keys.delete(e.key.length === 1 ? e.key.toLowerCase() : e.key);
+  }
+
+  onMouseDown(e) {
+    const rect = this.canvas.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * this.canvas.width;
+    const y = ((e.clientY - rect.top) / rect.height) * this.canvas.height;
+    this.shootAt = { x, y };
+    this.startPressed = true;
+  }
+
+  /** Recompute the held movement vector from the keys. */
+  pollMove() {
+    let x = 0;
+    let y = 0;
+    if (this.keys.has('ArrowLeft') || this.keys.has('a')) x -= 1;
+    if (this.keys.has('ArrowRight') || this.keys.has('d')) x += 1;
+    if (this.keys.has('ArrowUp') || this.keys.has('w')) y -= 1;
+    if (this.keys.has('ArrowDown') || this.keys.has('s')) y += 1;
+    if (x !== 0 && y !== 0) {
+      const inv = 1 / Math.hypot(x, y);
+      x *= inv;
+      y *= inv;
+    }
+    this.move = { x, y };
+  }
+
+  /** Take this frame's edge pulses; call once per frame after stepping. */
+  consumeEdges() {
+    const edges = {
+      shoot: this.shoot,
+      shootAt: this.shootAt,
+      pass: this.pass,
+      switchPlayer: this.switchPlayer,
     };
-    this.shootQueued = false;
-    this.passQueued = false;
-    this.switchQueued = false;
-    this.clickShoot = null;
-    return actions;
+    this.shoot = false;
+    this.shootAt = null;
+    this.pass = false;
+    this.switchPlayer = false;
+    return edges;
+  }
+
+  /** Take the UI pulses (pause / mute / start); call once per frame. */
+  consumeUi() {
+    const ui = {
+      pause: this.pausePressed,
+      mute: this.mutePressed,
+      start: this.startPressed,
+    };
+    this.pausePressed = false;
+    this.mutePressed = false;
+    this.startPressed = false;
+    return ui;
   }
 }

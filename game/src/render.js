@@ -1,311 +1,300 @@
-// Derby Day — everything painted on canvas: the stands and crowd, the
-// striped pitch and its markings, the goals and nets, the players, the ball
-// and the goal confetti. Bright on purpose: the judge reads the game mostly
-// through its screenshots.
-import { GOAL, PALETTE, PITCH, PLAYER_RADIUS, BALL_RADIUS, TEAMS, VIEW } from './config.js';
-import { mulberry32, pick } from './random.js';
+// Derby Day — rendering.
+// Draws the pitch, stands, boards, players, ball and effects on a canvas.
+// Cosmetic randomness (crowd dots) comes from a fixed seed, so every frame
+// of the same match state looks the same.
 
-const CENTRE_X = PITCH.x + PITCH.width / 2;
-const CENTRE_Y = PITCH.y + PITCH.height / 2;
-const MOUTH_HALF = GOAL.mouth / 2;
+import { CONFIG, pitchCenter } from './config.js';
+import { createRng, range } from './random.js';
 
-let crowdCache = { seed: -1, dots: [] };
-let bgCache = { seed: -1, canvas: null };
-
-/** The stadium: stands, crowd, boards, pitch and goals, painted once per seed
- *  onto an offscreen canvas. Each frame then blits it and draws only the
- *  players, the ball and the effects on top, so the game stays fast. */
-function background(world) {
-  if (bgCache.seed === world.seed && bgCache.canvas) return bgCache.canvas;
-  const bg = document.createElement('canvas');
-  bg.width = VIEW.width;
-  bg.height = VIEW.height;
-  const b = bg.getContext('2d');
-  drawStands(b, world, 0);
-  drawPitch(b);
-  drawGoal(b, 1);
-  drawGoal(b, -1);
-  bgCache = { seed: world.seed, canvas: bg };
-  return bg;
-}
-
-/** The crowd: one seeded scatter of coloured dots in the stands ring. */
-function crowd(seed) {
-  if (crowdCache.seed === seed) return crowdCache.dots;
-  const random = mulberry32(seed * 7919 + 13);
+/** The crowd: small dots in the stands on both long sides, fixed layout.
+ *  Muted and thinned out on purpose: a dense rainbow reads as confetti,
+ *  a sparse muted crowd reads as a crowd. */
+function buildCrowd() {
+  const rng = createRng(20261207);
   const dots = [];
-  for (let i = 0; i < 900; i += 1) {
-    // Anywhere in the stands ring, but not on the pitch or the boards.
-    const side = Math.floor(random() * 4);
-    let x;
-    let y;
-    if (side === 0) { x = 14 + random() * (VIEW.width - 28); y = 12 + random() * (PITCH.y - 14); }
-    else if (side === 1) { x = 14 + random() * (VIEW.width - 28); y = PITCH.y + PITCH.height + 40 + random() * (VIEW.height - PITCH.y - PITCH.height - 52); }
-    else if (side === 2) { x = 12 + random() * (PITCH.x - 56); y = PITCH.y - 40 + random() * (PITCH.height + 80); }
-    else { x = PITCH.x + PITCH.width + 44 + random() * (VIEW.width - PITCH.x - PITCH.width - 56); y = PITCH.y - 40 + random() * (PITCH.height + 80); }
-    dots.push({ x, y, r: 2 + random() * 2.2, color: pick(random, PALETTE.crowd), jump: random() });
+  const p = CONFIG.pitch;
+  // Top stand.
+  for (let i = 0; i < 312; i++) {
+    dots.push({
+      x: range(rng, 40, CONFIG.canvasWidth - 40),
+      y: range(rng, CONFIG.hudHeight + 4, p.top - 4),
+      r: range(rng, 1.4, 2.6),
+      hue: Math.floor(range(rng, 0, 360)),
+      phase: range(rng, 0, Math.PI * 2),
+      speed: range(rng, 6, 11),
+    });
   }
-  crowdCache = { seed, dots };
+  // Bottom stand (below the advertising boards).
+  const standBottomTop = p.bottom + CONFIG.boardHeight + 3;
+  for (let i = 0; i < 312; i++) {
+    dots.push({
+      x: range(rng, 40, CONFIG.canvasWidth - 40),
+      y: range(rng, standBottomTop, standBottomTop + CONFIG.standBottomHeight - 4),
+      r: range(rng, 1.4, 2.6),
+      hue: Math.floor(range(rng, 0, 360)),
+      phase: range(rng, 0, Math.PI * 2),
+      speed: range(rng, 6, 11),
+    });
+  }
   return dots;
 }
 
-function drawStands(ctx, world, time) {
-  ctx.fillStyle = PALETTE.stand;
-  ctx.fillRect(0, 0, VIEW.width, VIEW.height);
-  // Stand tiers: two darker bands for depth.
-  ctx.fillStyle = PALETTE.standEdge;
-  ctx.fillRect(0, 0, VIEW.width, 10);
-  ctx.fillRect(0, VIEW.height - 10, VIEW.width, 10);
-  // The crowd, with a few fans jumping.
-  for (const d of crowd(world.seed)) {
-    const bounce = d.jump < 0.06 ? Math.abs(Math.sin(time * 3 + d.x)) * 5 : 0;
-    ctx.fillStyle = d.color;
+const CROWD = buildCrowd();
+const BOARD_ADS = ['DERBY DAY', 'MAKE.FUN', 'CRIMSON COLA', 'AZURE AIR', 'TOP BIN FC', 'MAKE.FUN'];
+
+function drawCrowd(ctx, world, time) {
+  const excitement = world.crowdExcitement;
+  for (const d of CROWD) {
+    const bounce = excitement > 0.02 ? Math.abs(Math.sin(time * d.speed + d.phase)) * excitement * 4 : 0;
+    ctx.fillStyle = `hsl(${d.hue} 45% ${excitement > 0.02 ? 52 : 40}%)`;
     ctx.beginPath();
     ctx.arc(d.x, d.y - bounce, d.r, 0, Math.PI * 2);
     ctx.fill();
   }
-  // Advertising boards below the pitch, bright and readable. (The top row
-  // used to sit half-hidden behind the HUD cards; the crowd fills that band.)
-  const boards = [
-    { text: 'DERBY DAY', color: PALETTE.boardA, dark: '#7a5b00' },
-    { text: 'SUNDAY LEAGUE', color: PALETTE.boardB, dark: '#7d1f31' },
-    { text: 'MAKE.FUN', color: PALETTE.boardC, dark: '#045c44' },
-    { text: 'CRIMSON vs AZURE', color: '#118ab2', dark: '#0b3d55' },
-  ];
-  ctx.font = 'bold 15px system-ui, sans-serif';
+}
+
+function drawBoards(ctx) {
+  const p = CONFIG.pitch;
+  const y = p.bottom;
+  const h = CONFIG.boardHeight;
+  const cols = [CONFIG.colors.boardA, CONFIG.colors.boardB, CONFIG.colors.boardC];
+  const segW = (p.right - p.left) / BOARD_ADS.length;
+  ctx.font = 'bold 13px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const botY = PITCH.y + PITCH.height + 22;
-  for (let i = 0; i < 4; i += 1) {
-    const b = boards[i];
-    const w = PITCH.width / 4;
-    const x = PITCH.x + i * w;
-    ctx.fillStyle = b.color;
-    ctx.fillRect(x + 3, botY - 13, w - 6, 26);
-    ctx.fillStyle = b.dark;
-    ctx.fillText(b.text, x + w / 2, botY);
+  for (let i = 0; i < BOARD_ADS.length; i++) {
+    ctx.fillStyle = cols[i % cols.length];
+    ctx.fillRect(p.left + i * segW, y, segW, h);
+    ctx.fillStyle = CONFIG.colors.boardText;
+    ctx.fillText(BOARD_ADS[i], p.left + i * segW + segW / 2, y + h / 2 + 0.5);
   }
 }
 
 function drawPitch(ctx) {
-  // Mowing stripes, bright green.
-  const stripes = 10;
-  const sw = PITCH.width / stripes;
-  for (let i = 0; i < stripes; i += 1) {
-    ctx.fillStyle = i % 2 === 0 ? PALETTE.pitchA : PALETTE.pitchB;
-    ctx.fillRect(PITCH.x + i * sw, PITCH.y, sw + 1, PITCH.height);
+  const p = CONFIG.pitch;
+  const c = pitchCenter();
+  // Mowed stripes.
+  for (let i = 0; i < Math.ceil((p.right - p.left) / CONFIG.pitch.stripeWidth); i++) {
+    ctx.fillStyle = i % 2 === 0 ? CONFIG.colors.pitchA : CONFIG.colors.pitchB;
+    const x = p.left + i * CONFIG.pitch.stripeWidth;
+    ctx.fillRect(x, p.top, Math.min(CONFIG.pitch.stripeWidth, p.right - x), p.bottom - p.top);
   }
-  ctx.strokeStyle = PALETTE.pitchLine;
-  ctx.lineWidth = 3;
-  ctx.strokeRect(PITCH.x, PITCH.y, PITCH.width, PITCH.height);
+  ctx.strokeStyle = CONFIG.colors.pitchLine;
+  ctx.lineWidth = 2.5;
+  // Boundary.
+  ctx.strokeRect(p.left, p.top, p.right - p.left, p.bottom - p.top);
   // Halfway line and centre circle.
   ctx.beginPath();
-  ctx.moveTo(CENTRE_X, PITCH.y);
-  ctx.lineTo(CENTRE_X, PITCH.y + PITCH.height);
+  ctx.moveTo(c.x, p.top);
+  ctx.lineTo(c.x, p.bottom);
   ctx.stroke();
   ctx.beginPath();
-  ctx.arc(CENTRE_X, CENTRE_Y, 74, 0, Math.PI * 2);
+  ctx.arc(c.x, c.y, 62, 0, Math.PI * 2);
   ctx.stroke();
-  ctx.fillStyle = PALETTE.pitchLine;
+  ctx.fillStyle = CONFIG.colors.pitchLine;
   ctx.beginPath();
-  ctx.arc(CENTRE_X, CENTRE_Y, 4, 0, Math.PI * 2);
+  ctx.arc(c.x, c.y, 4, 0, Math.PI * 2);
   ctx.fill();
-  // Penalty boxes, goal areas, spots and corner arcs, both ends.
-  for (const side of [1, -1]) {
-    const gx = side === 1 ? PITCH.x : PITCH.x + PITCH.width;
-    const dir = side === 1 ? 1 : -1;
-    ctx.strokeRect(Math.min(gx, gx + dir * 128), CENTRE_Y - 128, 128, 256);
-    ctx.strokeRect(Math.min(gx, gx + dir * 52), CENTRE_Y - 76, 52, 152);
+  // Penalty areas.
+  const boxW = 150;
+  const boxH = 260;
+  ctx.strokeRect(p.left, c.y - boxH / 2, boxW, boxH);
+  ctx.strokeRect(p.right - boxW, c.y - boxH / 2, boxW, boxH);
+  const sixW = 62;
+  const sixH = 150;
+  ctx.strokeRect(p.left, c.y - sixH / 2, sixW, sixH);
+  ctx.strokeRect(p.right - sixW, c.y - sixH / 2, sixW, sixH);
+  // Penalty spots.
+  ctx.beginPath();
+  ctx.arc(p.left + 108, c.y, 3.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(p.right - 108, c.y, 3.5, 0, Math.PI * 2);
+  ctx.fill();
+  // Corner arcs.
+  for (const [cx, cy, a0] of [
+    [p.left, p.top, 0],
+    [p.right, p.top, Math.PI / 2],
+    [p.right, p.bottom, Math.PI],
+    [p.left, p.bottom, Math.PI * 1.5],
+  ]) {
     ctx.beginPath();
-    ctx.arc(gx + dir * 92, CENTRE_Y, 4, 0, Math.PI * 2);
-    ctx.fill();
-    // Corner arcs and flags.
-    for (const cy of [PITCH.y, PITCH.y + PITCH.height]) {
-      ctx.beginPath();
-      ctx.arc(gx, cy, 16, 0, Math.PI * 2);
-      ctx.stroke();
-      const up = cy === PITCH.y;
-      const poleTop = up ? PITCH.y - 16 : PITCH.y + PITCH.height + 16;
-      ctx.strokeStyle = '#ffd166';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(gx, cy);
-      ctx.lineTo(gx, poleTop);
-      ctx.stroke();
-      ctx.fillStyle = '#ffd166';
-      ctx.beginPath();
-      ctx.moveTo(gx, poleTop);
-      ctx.lineTo(gx + dir * 12, poleTop + (up ? 4 : -4));
-      ctx.lineTo(gx, poleTop + (up ? 9 : -9));
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = PALETTE.pitchLine;
-      ctx.lineWidth = 3;
-    }
+    ctx.arc(cx, cy, 14, a0, a0 + Math.PI / 2);
+    ctx.stroke();
   }
+  // A faint vignette so the green is not one flat slab.
+  const vg = ctx.createRadialGradient(c.x, c.y, 240, c.x, c.y, 760);
+  vg.addColorStop(0, 'rgba(0,0,0,0)');
+  vg.addColorStop(1, 'rgba(0,0,0,0.09)');
+  ctx.fillStyle = vg;
+  ctx.fillRect(p.left, p.top, p.right - p.left, p.bottom - p.top);
 }
 
 function drawGoal(ctx, side) {
-  // side 1: left goal (Azure defends it); side -1: right goal (Crimson defends it).
-  const gx = side === 1 ? PITCH.x : PITCH.x + PITCH.width;
-  const dir = side === 1 ? -1 : 1;
-  const top = CENTRE_Y - MOUTH_HALF;
-  const bottom = CENTRE_Y + MOUTH_HALF;
-  // Net: a white grid fading into the goal.
-  ctx.fillStyle = 'rgba(255,255,255,0.16)';
-  ctx.fillRect(Math.min(gx, gx + dir * GOAL.depth), top, GOAL.depth, GOAL.mouth);
-  ctx.strokeStyle = PALETTE.net;
+  const p = CONFIG.pitch;
+  const c = pitchCenter();
+  const half = CONFIG.pitch.goalMouthHalf;
+  const depth = CONFIG.pitch.goalDepth;
+  const x0 = side === 'left' ? p.left - depth : p.right;
+  const x1 = side === 'left' ? p.left : p.right + depth;
+  // Net box.
+  ctx.fillStyle = 'rgba(255,255,255,0.10)';
+  ctx.fillRect(x0, c.y - half, x1 - x0, half * 2);
+  ctx.strokeStyle = CONFIG.colors.netLine;
   ctx.lineWidth = 1;
-  for (let i = 0; i <= 5; i += 1) {
-    const x = gx + dir * (GOAL.depth * i / 5);
+  for (let gx = x0 + 7; gx < x1; gx += 9) {
     ctx.beginPath();
-    ctx.moveTo(x, top);
-    ctx.lineTo(x, bottom);
+    ctx.moveTo(gx, c.y - half);
+    ctx.lineTo(gx, c.y + half);
     ctx.stroke();
   }
-  for (let i = 0; i <= 6; i += 1) {
-    const y = top + (GOAL.mouth * i / 6);
+  for (let gy = c.y - half + 9; gy < c.y + half; gy += 9) {
     ctx.beginPath();
-    ctx.moveTo(gx, y);
-    ctx.lineTo(gx + dir * GOAL.depth, y);
+    ctx.moveTo(x0, gy);
+    ctx.lineTo(x1, gy);
     ctx.stroke();
   }
-  // Posts and crossbar.
-  ctx.strokeStyle = PALETTE.post;
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.moveTo(gx, top);
-  ctx.lineTo(gx, bottom);
-  ctx.stroke();
-  ctx.fillStyle = PALETTE.post;
-  ctx.beginPath();
-  ctx.arc(gx, top, 4, 0, Math.PI * 2);
-  ctx.arc(gx, bottom, 4, 0, Math.PI * 2);
-  ctx.fill();
+  // Posts.
+  ctx.fillStyle = CONFIG.colors.goalPost;
+  for (const py of [c.y - half, c.y + half]) {
+    ctx.beginPath();
+    ctx.arc(side === 'left' ? p.left : p.right, py, 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
 }
 
-function drawPlayer(ctx, p, controlledId, time) {
-  const team = TEAMS[p.team];
-  const isControlled = p.id === controlledId;
+function kitColors(player) {
+  if (player.role === 'gk') {
+    return { shirt: CONFIG.colors.keeperShirt, shorts: CONFIG.colors.keeperShorts };
+  }
+  if (player.team === 'crimson') {
+    return { shirt: CONFIG.colors.crimsonShirt, shorts: CONFIG.colors.crimsonShorts };
+  }
+  return { shirt: CONFIG.colors.azureShirt, shorts: CONFIG.colors.azureShorts };
+}
+
+function drawPlayer(ctx, world, player, time) {
+  const r = CONFIG.playerRadius;
+  const kit = kitColors(player);
+  let y = player.y;
+  // The scoring team bounces a little during the celebration.
+  if (world.phase === 'goal') {
+    const lastGoal = [...world.events].reverse().find((e) => e.type === 'goal');
+    if (lastGoal && player.team === lastGoal.team) {
+      y -= Math.abs(Math.sin(time * 9 + player.number)) * 5;
+    }
+  }
   // Shadow.
-  ctx.fillStyle = PALETTE.shadow;
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
   ctx.beginPath();
-  ctx.ellipse(p.x + 2, p.y + 3, PLAYER_RADIUS * 0.95, PLAYER_RADIUS * 0.55, 0, 0, Math.PI * 2);
+  ctx.ellipse(player.x, player.y + r * 0.75, r * 0.95, r * 0.4, 0, 0, Math.PI * 2);
   ctx.fill();
-  // Controlled marker: a bouncing yellow triangle above the player.
-  if (isControlled) {
-    const bob = Math.sin(time * 5) * 3;
-    ctx.fillStyle = PALETTE.controlled;
+  // Control ring for the human's player.
+  if (player.id === world.controlledId && world.phase !== 'fulltime') {
+    ctx.strokeStyle = CONFIG.colors.controlRing;
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.moveTo(p.x, p.y - PLAYER_RADIUS - 12 + bob);
-    ctx.lineTo(p.x - 8, p.y - PLAYER_RADIUS - 24 + bob);
-    ctx.lineTo(p.x + 8, p.y - PLAYER_RADIUS - 24 + bob);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = PALETTE.controlled;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, PLAYER_RADIUS + 4, 0, Math.PI * 2);
+    ctx.arc(player.x, y, r + 5, 0, Math.PI * 2);
     ctx.stroke();
   }
-  // Shirt: a coloured disc with a white ring and the player's number.
-  ctx.fillStyle = p.role === 'GK' ? '#ffd166' : team.shirt;
+  // Body: shirt circle, shorts arc at the back, number on top.
+  ctx.fillStyle = kit.shirt;
   ctx.beginPath();
-  ctx.arc(p.x, p.y, PLAYER_RADIUS, 0, Math.PI * 2);
+  ctx.arc(player.x, y, r, 0, Math.PI * 2);
   ctx.fill();
-  // Two-tone kit: shorts across the bottom of the disc, socks at the hem.
-  ctx.save();
+  ctx.fillStyle = kit.shorts;
   ctx.beginPath();
-  ctx.arc(p.x, p.y, PLAYER_RADIUS, 0, Math.PI * 2);
-  ctx.clip();
-  ctx.fillStyle = team.shorts;
-  ctx.fillRect(p.x - PLAYER_RADIUS, p.y + PLAYER_RADIUS * 0.55, PLAYER_RADIUS * 2, PLAYER_RADIUS * 0.45);
-  ctx.fillStyle = team.socks;
-  ctx.fillRect(p.x - PLAYER_RADIUS, p.y + PLAYER_RADIUS * 0.85, PLAYER_RADIUS * 2, PLAYER_RADIUS * 0.15);
-  ctx.restore();
-  ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+  ctx.arc(player.x, y, r, 0.15 * Math.PI, 0.85 * Math.PI);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(player.x, y, r, 0, Math.PI * 2);
+  ctx.stroke();
+  // Facing tick.
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)';
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.arc(p.x, p.y, PLAYER_RADIUS - 1, 0, Math.PI * 2);
+  ctx.moveTo(player.x + Math.cos(player.facing) * (r - 3), y + Math.sin(player.facing) * (r - 3));
+  ctx.lineTo(player.x + Math.cos(player.facing) * (r + 2), y + Math.sin(player.facing) * (r + 2));
   ctx.stroke();
-  // Facing tick: where the player is looking.
-  ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(p.x + Math.cos(p.angle) * (PLAYER_RADIUS - 5), p.y + Math.sin(p.angle) * (PLAYER_RADIUS - 5));
-  ctx.lineTo(p.x + Math.cos(p.angle) * (PLAYER_RADIUS + 3), p.y + Math.sin(p.angle) * (PLAYER_RADIUS + 3));
-  ctx.stroke();
-  // Number.
+  // Shirt number.
   ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 11px system-ui, sans-serif';
+  ctx.font = 'bold 12px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(String(p.number), p.x, p.y + 0.5);
+  ctx.fillText(String(player.number), player.x, y + 0.5);
+  // Stamina bar under the controlled player.
+  if (player.id === world.controlledId && world.phase !== 'fulltime') {
+    const w = 30;
+    const frac = player.stamina / CONFIG.staminaMax;
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.fillRect(player.x - w / 2, y + r + 6, w, 4);
+    ctx.fillStyle = frac > 0.5 ? '#37d67a' : frac > 0.25 ? '#ffd23e' : '#ff5252';
+    ctx.fillRect(player.x - w / 2, y + r + 6, w * frac, 4);
+  }
 }
 
-function drawBall(ctx, ball, time) {
-  // Shadow, a soft halo so the ball reads at contact-sheet scale, then the
-  // ball with its dark patches and a firm outline.
-  ctx.fillStyle = PALETTE.shadow;
-  ctx.beginPath();
-  ctx.ellipse(ball.x + 2, ball.y + 4, BALL_RADIUS, BALL_RADIUS * 0.5, 0, 0, Math.PI * 2);
-  ctx.fill();
+function drawBall(ctx, world) {
+  const ball = world.ball;
+  const r = CONFIG.ballRadius + ball.lift * 2;
+  const liftY = ball.lift * 10;
+  // Halo and shadow: the ball reads at a glance, even at speed.
   ctx.fillStyle = 'rgba(255,255,255,0.30)';
   ctx.beginPath();
-  ctx.arc(ball.x, ball.y, BALL_RADIUS + 6, 0, Math.PI * 2);
+  ctx.arc(ball.x, ball.y, r + 7, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = PALETTE.ball;
+  ctx.fillStyle = 'rgba(0,0,0,0.30)';
   ctx.beginPath();
-  ctx.arc(ball.x, ball.y, BALL_RADIUS, 0, Math.PI * 2);
+  ctx.ellipse(ball.x, ball.y + r * 0.7 + liftY * 0.4, r * 0.9, r * 0.35, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(10,20,40,0.55)';
-  ctx.lineWidth = 2;
+  // Ball body.
+  ctx.fillStyle = CONFIG.colors.ballWhite;
   ctx.beginPath();
-  ctx.arc(ball.x, ball.y, BALL_RADIUS - 1, 0, Math.PI * 2);
+  ctx.arc(ball.x, ball.y - liftY, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = CONFIG.colors.ballOutline;
+  ctx.lineWidth = 2.5;
   ctx.stroke();
-  const spin = time * 2 + ball.x * 0.05;
-  ctx.fillStyle = PALETTE.ballMark;
-  for (let i = 0; i < 3; i += 1) {
-    const a = spin + (i * Math.PI * 2) / 3;
+  // Dark patches, rotated by how far the ball has rolled.
+  const rot = ball.x * 0.02 + ball.y * 0.013;
+  ctx.fillStyle = CONFIG.colors.ballPatch;
+  for (let i = 0; i < 3; i++) {
+    const a = rot + (i * Math.PI * 2) / 3;
     ctx.beginPath();
-    ctx.arc(ball.x + Math.cos(a) * (BALL_RADIUS * 0.5), ball.y + Math.sin(a) * (BALL_RADIUS * 0.5), BALL_RADIUS * 0.25, 0, Math.PI * 2);
+    ctx.arc(ball.x + Math.cos(a) * r * 0.55, ball.y - liftY + Math.sin(a) * r * 0.55, r * 0.26, 0, Math.PI * 2);
     ctx.fill();
   }
-  ctx.beginPath();
-  ctx.arc(ball.x, ball.y, BALL_RADIUS * 0.17, 0, Math.PI * 2);
-  ctx.fill();
 }
 
-function drawParticles(ctx, particles) {
-  for (const pt of particles) {
-    ctx.globalAlpha = Math.max(0, pt.life / pt.max);
-    ctx.fillStyle = pt.color;
-    if (pt.gravity > 0) ctx.fillRect(pt.x - pt.size / 2, pt.y - pt.size / 2, pt.size, pt.size * 0.7);
-    else {
-      ctx.beginPath();
-      ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
-      ctx.fill();
-    }
+function drawConfetti(ctx, world) {
+  for (const c of world.confetti) {
+    ctx.save();
+    ctx.translate(c.x, c.y);
+    ctx.rotate(c.rot);
+    ctx.globalAlpha = Math.max(0, Math.min(1, c.life));
+    ctx.fillStyle = c.color;
+    ctx.fillRect(-c.size / 2, -c.size / 4, c.size, c.size / 2);
+    ctx.restore();
   }
   ctx.globalAlpha = 1;
 }
 
-/** Paint one frame of the match. `screen` is one of the SCREEN_* names. */
-export function render(ctx, world, screen, time) {
-  ctx.clearRect(0, 0, VIEW.width, VIEW.height);
-  ctx.drawImage(background(world), 0, 0);
-  // Away first so the home side reads on top where they overlap.
-  for (const p of world.players) if (p.team === 'away') drawPlayer(ctx, p, world.controlledId, time);
-  for (const p of world.players) if (p.team === 'home') drawPlayer(ctx, p, world.controlledId, time);
-  drawBall(ctx, world.ball, time);
-  drawParticles(ctx, world.particles);
-  // A soft flash behind the goal while the crowd celebrates.
-  if (world.phase === 'celebrate') {
-    const gx = world.celebrateTeam === 'home' ? PITCH.x + PITCH.width : PITCH.x;
-    const pulse = 0.10 + 0.06 * Math.sin(time * 6);
-    ctx.fillStyle = `rgba(255, 209, 102, ${pulse})`;
-    ctx.beginPath();
-    ctx.arc(gx, CENTRE_Y, 190, 0, Math.PI * 2);
-    ctx.fill();
-  }
+/** Draw one full frame of the match (no HUD — hud.js owns that). */
+export function drawScene(ctx, world, time) {
+  const W = CONFIG.canvasWidth;
+  const H = CONFIG.canvasHeight;
+  // Surround: dark green apron.
+  ctx.fillStyle = '#1d6b2a';
+  ctx.fillRect(0, 0, W, H);
+  drawCrowd(ctx, world, time);
+  drawPitch(ctx);
+  drawGoal(ctx, 'left');
+  drawGoal(ctx, 'right');
+  drawBoards(ctx);
+  // Players sorted by y so nearer ones draw on top.
+  const players = [...world.players].sort((a, b) => a.y - b.y);
+  for (const p of players) drawPlayer(ctx, world, p, time);
+  drawBall(ctx, world);
+  drawConfetti(ctx, world);
 }

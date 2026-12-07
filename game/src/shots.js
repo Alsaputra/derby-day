@@ -1,101 +1,172 @@
-// The screenshot scenes behind ?shot=kickoff|play|goal|end. Each one plays
-// the real rules forward from a fresh world for a fixed stretch, steered by
-// the autopilot, so each frame is what a real match looks like and the same
-// seed always gives the same frame.
-import { EVENT_FULLTIME, EVENT_GOAL } from './world.js';
-import { GOAL, MATCH_SECONDS, PITCH, STEP } from './config.js';
+// Derby Day — screenshot staging and the demo bot.
+// The demo bot plays Crimson the way a casual player would: chase the
+// ball, dribble up the pitch, pass now and then, shoot at a corner in
+// range. It is used to stage the screenshots and to play headless matches
+// for tuning; it is not part of the match itself.
 
-const PLAY_SECONDS = 50;
-const LIMIT_SECONDS = 900;
-const CENTRE_Y = PITCH.y + PITCH.height / 2;
-const GOAL_LINE_RIGHT = PITCH.x + PITCH.width;
+import { CONFIG, attackGoal, pitchCenter } from './config.js';
+import { createMatch, stepMatch, dist } from './world.js';
 
-function stepAuto(world, seconds) {
-  let events = 0;
-  const steps = Math.round(seconds / STEP);
-  for (let i = 0; i < steps; i += 1) {
-    events |= world.step(STEP, {}, true);
-    if (events & (EVENT_FULLTIME | EVENT_GOAL)) break;
+const DT = 1 / 60;
+
+function angleTo(ax, ay, bx, by) {
+  return Math.atan2(by - ay, bx - ax);
+}
+
+function botState(world) {
+  if (!world.demo) {
+    world.demo = { passTimer: 0, shootSide: 1, lastShotAt: -10, aimTimer: 0, aimAngle: 0 };
   }
-  return events;
+  return world.demo;
 }
 
-/** Step the match forward, playing through goals: the clock always reads the
- *  full stretch, so a play frame is open play at ~50 seconds, not a goal
- *  celebration frozen two seconds in. */
-function stepSeconds(world, seconds) {
-  const steps = Math.round(seconds / STEP);
-  for (let i = 0; i < steps; i += 1) world.step(STEP, {}, true);
-}
+/** One frame of input for the Crimson side, from the demo bot's policy. */
+export function demoBotInput(world) {
+  const state = botState(world);
+  const controlled = world.players.find((p) => p.id === world.controlledId);
+  const input = { move: { x: 0, y: 0 }, shoot: false, shootAt: null, pass: false, switchPlayer: false, speedFactor: 0.9 };
+  if (!controlled) return input;
+  const ball = world.ball;
 
-/** A goal, staged for the camera: try the autopilot first, then script one.
- *  A goal only counts once the match has had time to develop (at least 25
- *  match-seconds), so the frame's clock and shot count read true — a goal in
- *  the first three seconds with three shots already taken does not. */
-function stageGoal(world) {
-  let elapsed = 0;
-  for (let t = 0; t < 60; t += 1) {
-    const events = stepAuto(world, 1);
-    elapsed += 1;
-    if (events & EVENT_FULLTIME) break;
-    if (events & EVENT_GOAL) {
-      if (elapsed >= 25) {
-        stepAuto(world, 0.7);
-        return;
-      }
-      // Too early for the camera: wait out the celebration, then keep playing.
-      for (let i = 0; i < 3.2 / STEP; i += 1) world.step(STEP, {}, true);
+  if (ball.owner === controlled) {
+    const goal = attackGoal('crimson');
+    const d = dist(controlled.x, controlled.y, goal.x, goal.y);
+    // A casual player's cadence: shoot in range, measured, not frantic,
+    // and aim at a corner with a human's spread, not a sniper's.
+    if (d < 220 && world.time - state.lastShotAt > 2.5) {
+      state.shootSide *= -1;
+      state.lastShotAt = world.time;
+      const aim = 50 + world.rng() * 30;
+      input.shootAt = { x: goal.x, y: goal.y + state.shootSide * aim };
+      return input;
     }
+    state.passTimer -= DT;
+    if (state.passTimer <= 0) {
+      state.passTimer = 1.4;
+      // Pass when a teammate is clearly further up the pitch.
+      const mates = world.players.filter((p) => p.team === 'crimson' && p !== controlled);
+      const forward = mates.some((m) => m.x > controlled.x + 160);
+      if (forward && world.rng() < 0.55) {
+        input.pass = true;
+        return input;
+      }
+    }
+    // Dribble toward goal with a gentle sidestep.
+    const a = angleTo(controlled.x, controlled.y, goal.x, goal.y) + Math.sin(world.time * 1.3) * 0.22;
+    input.move = { x: Math.cos(a), y: Math.sin(a) };
+    return input;
   }
-  // Still no goal: stage a finish in the live match — the keeper caught up
-  // the wrong side after a cross, the home forward ten yards out, low into
-  // the far corner. kickoff() first, not reset(): everyone goes back to
-  // their formation spots (so nobody stands in the staged finish) while the
-  // clock, the score and the shot count stay honest.
-  const fw = world.players.find((p) => p.id === 'home-4');
-  const gx = GOAL_LINE_RIGHT;
-  world.kickoff('home');
-  world.debugTeleport('away-0', gx - 30, CENTRE_Y - 45);
-  world.debugTeleport('home-4', gx - 130, CENTRE_Y + 60);
-  world.debugPlaceBall(gx - 112, CENTRE_Y + 60, 'home-4');
-  fw.angle = 0;
-  world.shots.home += 1;
-  world.kick(fw, gx, CENTRE_Y + 65, 560);
-  for (let i = 0; i < 2 / STEP; i += 1) {
-    const events = world.step(STEP, {}, true);
-    if (events & EVENT_GOAL) break;
+
+  // No ball: chase it, but with a casual player's imperfect line — the
+  // aim drifts a little and is only corrected every half second or so.
+  state.aimTimer -= DT;
+  if (state.aimTimer <= 0) {
+    state.aimTimer = 0.5;
+    state.aimAngle = (world.rng() - 0.5) * 0.5;
   }
-  // Hold the frame while the confetti is still in the air.
-  for (let i = 0; i < 0.6 / STEP; i += 1) world.step(STEP, {}, true);
+  const a = angleTo(controlled.x, controlled.y, ball.x, ball.y) + state.aimAngle;
+  input.move = { x: Math.cos(a), y: Math.sin(a) };
+  return input;
+}
+
+/** Step the match once with the demo bot driving Crimson. */
+export function stepDemo(world) {
+  stepMatch(world, demoBotInput(world), DT);
+}
+
+/** Run a whole match headlessly and return its summary. */
+export function simulateMatch(seed, opts = {}) {
+  const world = createMatch(seed, opts);
+  const maxSteps = Math.ceil(((opts.matchLength ?? CONFIG.matchLengthSeconds) + 30) * 60);
+  for (let i = 0; i < maxSteps; i++) {
+    if (world.phase === 'fulltime') break;
+    stepDemo(world);
+  }
+  return {
+    seed,
+    score: { ...world.score },
+    shots: { ...world.shots },
+    saves: { ...world.saves },
+    goals: world.events.filter((e) => e.type === 'goal').length,
+    goalTimes: world.events.filter((e) => e.type === 'goal').map((e) => e.clock),
+    fulltime: world.phase === 'fulltime',
+    clock: world.clock,
+  };
 }
 
 /**
- * Set `world` to the named scene (kickoff, play, goal or end; any other name
- * is kickoff) and return the screen to draw over it.
+ * Build a staged world for a screenshot.
+ *  cover    — a few seconds into play, clock near 02:00, 0-0, ball upfield.
+ *  play     — genuine open play, clock near 01:00, ball well upfield after
+ *             a pass or shot since the last goal (never a kickoff frame).
+ *  goal     — the celebration just after a goal (banner + confetti).
+ *  fulltime — the full-time screen after a whole match.
  */
-export function stageShot(name, world) {
-  world.reset();
-  if (name === 'goal') {
-    stageGoal(world);
-    return { screen: 'play' };
+export function stageShot(shot, seed) {
+  if (shot === 'cover') {
+    const world = createMatch(seed);
+    // Two seconds in: the kickoff has broken, the ball is moving upfield,
+    // the score is still 0-0 and the clock still reads near 02:00.
+    for (let i = 0; i < 120; i++) stepMatch(world, demoBotInput(world), DT);
+    return { world, screen: 'game' };
   }
-  if (name === 'end') {
-    // A lead first, then the clock runs out: a full-time screen that says something.
-    stageGoal(world);
-    if (world.phase === 'celebrate') {
-      for (let i = 0; i < 3.2 / STEP; i += 1) world.step(STEP, {}, true);
+  if (shot === 'play') {
+    const world = createMatch(seed);
+    const c = pitchCenter();
+    // The latest pass or shot must come after the latest goal, so the
+    // frame is open play rather than the kickoff that follows a goal
+    // (clocks count down, so a later event has a smaller clock).
+    const actionAfterLastGoal = () => {
+      const acts = world.events.filter((e) => e.type === 'pass' || e.type === 'shot');
+      if (acts.length === 0) return false;
+      const lastGoal = [...world.events].reverse().find((e) => e.type === 'goal');
+      return !lastGoal || acts[acts.length - 1].clock < lastGoal.clock;
+    };
+    while (world.clock > 60 && world.phase !== 'fulltime') stepDemo(world);
+    // Keep stepping until the ball is well away from the centre circle
+    // and a pass or shot has happened since the last goal — a genuine
+    // attack with the players spread, not the kickoff formation.
+    let guard = 0;
+    while (world.phase !== 'fulltime' && world.clock > 30 && guard < 3600) {
+      if (
+        world.phase === 'play' &&
+        dist(world.ball.x, world.ball.y, c.x, c.y) > 250 &&
+        actionAfterLastGoal()
+      ) break;
+      stepDemo(world);
+      guard++;
     }
-    world.debugSetClock(4);
-    for (let i = 0; i < LIMIT_SECONDS / STEP; i += 1) {
-      const events = world.step(STEP, {}, true);
-      if (events & EVENT_FULLTIME) break;
+    return { world, screen: 'game' };
+  }
+  if (shot === 'goal') {
+    const world = createMatch(seed);
+    let steps = 0;
+    while (world.phase !== 'goal' && steps < 60 * 115) {
+      stepDemo(world);
+      steps++;
     }
-    return { screen: 'fulltime' };
+    // Step 0.8s into the celebration so the banner and confetti are up.
+    for (let i = 0; i < 48; i++) stepMatch(world, demoBotInput(world), DT);
+    return { world, screen: 'game' };
   }
-  if (name === 'play') {
-    stepSeconds(world, PLAY_SECONDS);
-    return { screen: 'play' };
+  if (shot === 'fulltime') {
+    const world = createMatch(seed);
+    let steps = 0;
+    while (world.phase !== 'fulltime' && steps < 60 * 160) {
+      stepDemo(world);
+      steps++;
+    }
+    return { world, screen: 'game' };
   }
-  // Kickoff: teams on their spots, the ball at the centre spot.
-  return { screen: 'play' };
+  return { world: createMatch(seed), screen: 'game' };
+}
+
+/** Parse ?shot=…&seed=…&clock=… from a location search string. */
+export function parseShotQuery(search) {
+  const params = new URLSearchParams(search);
+  return {
+    shot: params.get('shot') || null,
+    seed: Number(params.get('seed') || 7),
+    clock: params.get('clock') ? Number(params.get('clock')) : null,
+  };
 }

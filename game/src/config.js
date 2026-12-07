@@ -1,92 +1,130 @@
-// Derby Day — tuning, palette, teams and formations. Every number the
-// simulation and the renderer share lives here, so one tweak moves the
-// whole game.
-export const STEP = 1 / 60;
-export const MATCH_SECONDS = 120;
-export const CELEBRATION_SECONDS = 2.2;
+// Derby Day — configuration and tuning values.
+// One place for every number the match runs on, so the feel of the game
+// can be tuned without touching the simulation or the renderer.
 
-export const VIEW = { width: 1280, height: 720 };
-// The pitch sits inside the stands; the crowd ring frames it.
-export const PITCH = { x: 150, y: 86, width: 980, height: 548 };
-export const GOAL = { depth: 26, mouth: 150 };
-export const BALL_RADIUS = 12;
-export const PLAYER_RADIUS = 14;
+export const CONFIG = {
+  // Canvas and layout (fixed 1280x720 stage).
+  canvasWidth: 1280,
+  canvasHeight: 720,
+  hudHeight: 60,
+  standTopHeight: 24,
+  boardHeight: 24,
+  standBottomHeight: 30,
+  hintBarHeight: 26,
 
-export const PLAYER = {
-  maxSpeed: 248,
-  accel: 1500,
-  friction: 5.2,
-  kickReach: 30,
-  shootPower: 700,
-  passPower: 440,
-};
-
-export const BALL = {
-  friction: 0.55,
-  maxSpeed: 900,
-  bounce: 0.62,
-  stealCooldown: 0.45,
-};
-
-export const AI = {
-  shootRange: 260,
-  shootCooldown: 2.5,
-  passCooldown: 1.6,
-  keeperRush: 130,
-};
-
-export const SCREEN_TITLE = 'title';
-export const SCREEN_PLAY = 'play';
-export const SCREEN_PAUSED = 'paused';
-export const SCREEN_FULLTIME = 'fulltime';
-
-export const TEAMS = {
-  home: {
-    id: 'home',
-    name: 'CRIMSON',
-    short: 'CRI',
-    shirt: '#e63946',
-    shirtDark: '#a51f2a',
-    shorts: '#ffffff',
-    socks: '#e63946',
-    attackX: 1, // attacks the right-hand goal
+  // Pitch (top-down, whole pitch always visible, no scrolling).
+  pitch: {
+    left: 70,
+    top: 84,
+    right: 1210,
+    bottom: 640,
+    goalMouthHalf: 75,
+    goalDepth: 26,
+    stripeWidth: 95,
   },
-  away: {
-    id: 'away',
-    name: 'AZURE',
-    short: 'AZU',
-    shirt: '#2277dd',
-    shirtDark: '#144d94',
-    shorts: '#ffffff',
-    socks: '#2277dd',
-    attackX: -1, // attacks the left-hand goal
+
+  // Match.
+  matchLengthSeconds: 120,
+  celebrationSeconds: 2.2,
+  kickoffSettleSeconds: 0.9,
+  lastSecondsRed: 10,
+
+  // Players.
+  playerRadius: 13,
+  playerSpeed: 235,
+  aiSpeed: 225,
+  aiDribbleSpeed: 238,
+  keeperSpeed: 205,
+  keeperDiveSpeed: 370,
+  keeperRushDistance: 190,
+  keeperLineOffset: 26,
+
+  // Ball.
+  ballRadius: 12,
+  ballFriction: 0.85,
+  ballStopSpeed: 12,
+  passSpeed: 540,
+  shotSpeed: 780,
+  aiShotSpeed: 700,
+  aiShotRange: 260,
+  aiShotCooldownSeconds: 2.5,
+  aiShotSpread: 34,
+
+  // Possession and tackling.
+  dribbleDistance: 22,
+  pickupDistance: 25,
+  fastBallTrapSpeed: 550,
+  tackleDistance: 27,
+  tackleSeconds: 0.45,
+  tackleCooldownSeconds: 0.8,
+  keeperHoldSeconds: 0.7,
+
+  // Stamina: sprinting (moving at full speed) drains it, standing still or
+  // walking recovers it; empty stamina trims top speed and shot power.
+  staminaMax: 100,
+  staminaDrainPerSecond: 7,
+  staminaRecoverPerSecond: 14,
+  staminaLowSpeedFactor: 0.82,
+  staminaLowShotFactor: 0.88,
+
+  // Crowd and effects.
+  crowdExcitementDecay: 0.45,
+  confettiPieces: 90,
+
+  // Colours.
+  colors: {
+    hudBackground: '#0d1b2e',
+    hudLine: '#1d3a5f',
+    pitchA: '#37a647',
+    pitchB: '#2f9a3e',
+    pitchLine: 'rgba(255,255,255,0.85)',
+    boardA: '#e63b4e',
+    boardB: '#1f6fe5',
+    boardC: '#f2b705',
+    boardText: '#ffffff',
+    crimsonShirt: '#d8232a',
+    crimsonShorts: '#8f1218',
+    azureShirt: '#1f6fe5',
+    azureShorts: '#124a9e',
+    keeperShirt: '#f2b705',
+    keeperShorts: '#6b5200',
+    skinTone: '#f0c08a',
+    controlRing: '#ffffff',
+    ballWhite: '#ffffff',
+    ballOutline: '#1a1a1a',
+    ballPatch: '#222222',
+    goalPost: '#f5f5f5',
+    netLine: 'rgba(255,255,255,0.55)',
+    bannerText: '#ffd23e',
+    clockNormal: '#ffffff',
+    clockDanger: '#ff5252',
+    logText: 'rgba(255,255,255,0.92)',
+  },
+
+  teams: {
+    crimson: { name: 'Crimson', short: 'CRI', attackSign: 1 },
+    azure: { name: 'Azure', short: 'AZU', attackSign: -1 },
   },
 };
 
-// 5-a-side: goalkeeper, two defenders, a midfielder, a forward.
-// Fractions of the pitch, measured from the team's own goal.
-export const FORMATION = [
-  { role: 'GK', fx: 0.04, fy: 0.5 },
-  { role: 'DF', fx: 0.28, fy: 0.24 },
-  { role: 'DF', fx: 0.28, fy: 0.76 },
-  { role: 'MF', fx: 0.38, fy: 0.5 },
-  { role: 'FW', fx: 0.74, fy: 0.5 },
-];
+/** Centre of the pitch. */
+export function pitchCenter() {
+  const p = CONFIG.pitch;
+  return { x: (p.left + p.right) / 2, y: (p.top + p.bottom) / 2 };
+}
 
-export const PALETTE = {
-  pitchA: '#3fae4e',
-  pitchB: '#38a047',
-  pitchLine: 'rgba(255,255,255,0.92)',
-  stand: '#2b3a55',
-  standEdge: '#1d2940',
-  boardA: '#ffd166',
-  boardB: '#ef476f',
-  boardC: '#06d6a0',
-  crowd: ['#ffd166', '#ef476f', '#06d6a0', '#118ab2', '#f78c6b', '#ffffff', '#ffea00', '#ff9f1c'],
-  ball: '#ffffff',
-  ballMark: '#1d3557',
-  shadow: 'rgba(0,0,0,0.28)',
-  controlled: '#ffe600',
-  net: 'rgba(255,255,255,0.75)',
-  post: '#f8f9fa',
-};
+/** The goal the given team attacks (the opposite end from its own keeper). */
+export function attackGoal(team) {
+  const p = CONFIG.pitch;
+  const c = pitchCenter();
+  if (team === 'crimson') return { x: p.right, y: c.y };
+  return { x: p.left, y: c.y };
+}
+
+/** The goal the given team defends. */
+export function defendGoal(team) {
+  const p = CONFIG.pitch;
+  const c = pitchCenter();
+  if (team === 'crimson') return { x: p.left, y: c.y };
+  return { x: p.right, y: c.y };
+}
