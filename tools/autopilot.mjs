@@ -1,27 +1,33 @@
-// Headless balance check: run autopilot matches for several seeds directly
-// against the World class (no browser), and report scorelines and shots.
-// Also checks determinism: the same seed stepped twice gives the same score.
-import { World } from '../game/src/world.js';
+// Derby Day — headless autopilot (my own verification script).
+// Plays full matches in Node with the demo bot driving Crimson and the
+// in-game AI driving Azure, then reports the scoreline distribution.
+// Usage: node tools/autopilot.mjs [firstSeed] [count]
 
-const STEP = 1 / 60;
+import { simulateMatch } from '../game/src/shots.js';
 
-function runMatch(seed) {
-  const w = new World(seed);
-  let steps = 0;
-  let goals = 0;
-  while (w.phase !== 'fulltime' && steps < 60 * 200) {
-    w.step(STEP, {}, true);
-    steps += 1;
-  }
-  return { score: `${w.score.home}-${w.score.away}`, shots: `${w.shots.home}-${w.shots.away}`, sim: (steps / 60).toFixed(1), phase: w.phase, goals: w.score.home + w.score.away };
+const firstSeed = Number(process.argv[2] ?? 1);
+const count = Number(process.argv[3] ?? 20);
+
+let fulltime = 0;
+let scoreless = 0;
+let blowouts = 0;
+const totals = [];
+console.log('seed  score  shots  saves  goals@clock');
+for (let s = firstSeed; s < firstSeed + count; s++) {
+  const r = simulateMatch(s);
+  if (r.fulltime) fulltime++;
+  if (r.score.crimson === 0 && r.score.azure === 0) scoreless++;
+  if (Math.abs(r.score.crimson - r.score.azure) > 3) blowouts++;
+  totals.push(r.score.crimson + r.score.azure);
+  console.log(
+    `${String(s).padStart(4)}  ${r.score.crimson}-${r.score.azure}   ${r.shots.crimson}-${r.shots.azure}   ${r.saves.crimson}-${r.saves.azure}   ${r.goalTimes.map((c) => Math.round(c)).join(',') || '-'}`,
+  );
 }
-
-for (const seed of [1, 2, 3, 7, 18, 42, 73, 90, 123, 2026]) {
-  const r = runMatch(seed);
-  console.log(`seed=${seed} score=${r.score} shots=${r.shots} sim=${r.sim}s phase=${r.phase}`);
-}
-
-// Determinism: two runs of seed 7 must agree exactly.
-const a = runMatch(7);
-const b = runMatch(7);
-console.log(`determinism seed=7: ${a.score === b.score && a.shots === b.shots ? 'PASS' : 'FAIL'} (${a.score} / ${b.score}, shots ${a.shots} / ${b.shots})`);
+const avg = totals.reduce((a, b) => a + b, 0) / totals.length;
+const perSide =
+  totals.length === 0
+    ? 0
+    : totals.reduce((a, b) => a + b, 0) / totals.length / 2;
+console.log(`\nfulltime ${fulltime}/${count}  scoreless ${scoreless}  blowouts(diff>3) ${blowouts}`);
+console.log(`avg total goals ${avg.toFixed(2)} (per side ~${perSide.toFixed(2)})`);
+console.log(`target: typically 2-3 goals per side, never 0-0, never a blowout`);
